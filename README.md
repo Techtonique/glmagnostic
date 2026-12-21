@@ -1,6 +1,8 @@
 # glmagnostic
 
-Generalized non-linear models
+Generalized non-linear models.
+
+![PyPI](https://img.shields.io/pypi/v/glmagnostic)[![PyPI - License](https://img.shields.io/pypi/l/glmagnostic)](https://github.com/Techtonique/glmagnostic/blob/master/LICENSE)[![Downloads](https://pepy.tech/badge/glmagnostic)](https://pepy.tech/project/glmagnostic) [![Documentation](https://img.shields.io/badge/documentation-is_here-green)](https://techtonique.github.io/glmagnostic/)
 
 ## Analogy with classical GLMs
 
@@ -78,4 +80,4 @@ GLMAgnosticClassifier(make_pipeline(StandardScaler(), LogisticRegression()), met
 default_param_space(RandomForestRegressor())   # inspect; fitted space in `param_space_`
 ```
 
-Benchmarks: `examples/bench_sklearn_datasets.py`, `examples/bench_insurance_claims.py`.
+Benchmarks: [`examples/bench_sklearn_datasets.py`](examples/bench_sklearn_datasets.py), [`examples/bench_insurance_claims.py`](examples/bench_insurance_claims.py).
