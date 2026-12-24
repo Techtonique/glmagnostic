@@ -1,5 +1,7 @@
 """Likelihood-calibrated wrappers around arbitrary scikit-learn estimators."""
 
+from copy import copy
+
 import numpy as np
 from scipy import optimize
 from sklearn.base import (BaseEstimator, ClassifierMixin, MetaEstimatorMixin,
@@ -59,6 +61,8 @@ class GLMAgnostic(MetaEstimatorMixin, BaseEstimator):
         Every evaluated ``params`` and its calibration ``loglik``.
     family_ : Distribution
         Likelihood object used for calibration.
+    phi_ : float or None
+        Dispersion of ``estimator_``, estimated on the calibration set.
     """
 
     def __init__(self, obj, family, param_distributions, n_iter=20,
@@ -80,6 +84,9 @@ class GLMAgnostic(MetaEstimatorMixin, BaseEstimator):
 
     def _predict_mean(self, est, X):
         return est.predict(X)
+
+    def _stratify(self, y):
+        return None
 
     # -- core engine -------------------------------------------------------
     def _fit_one(self, params, X, y, w):
@@ -121,19 +128,31 @@ class GLMAgnostic(MetaEstimatorMixin, BaseEstimator):
                     for k, x, i in zip(names, v, is_int)}
 
         def objective(z):
-            p = to_params(np.clip(z, lo, hi))
+            inside = np.clip(z, lo, hi)
+            p = to_params(inside)
             key = tuple(p.values())
             if key not in cache:
                 ll, est = self._evaluate(p, *data)
                 cache[key] = ll
                 if ll > best[0]:
                     best[:] = [ll, p, est]
-            return -cache[key]
+            return -cache[key] + np.sum(((z - inside) / (hi - lo)) ** 2)
 
-        opts = {"maxfun": self.n_iter} if self.method in ("L-BFGS-B", "TNC") \
-            else {"maxfev": self.n_iter}
-        optimize.minimize(objective, (lo + hi) / 2, method=self.method,
-                          bounds=list(zip(lo, hi)), options=opts)
+        z0, bounds = (lo + hi) / 2, list(zip(lo, hi))
+        if self.method in ("L-BFGS-B", "TNC"):
+            # finite-difference step: one unit for integers, else scipy's default
+            unit = np.where(log, np.log1p(np.exp(-lo)), 1.0)
+            step = np.where(is_int, unit, 1e-8)
+            opts = {"maxfun": self.n_iter, "eps": step}
+        else:
+            opts = {"maxfev": self.n_iter}
+        if self.method == "Nelder-Mead":
+            # scipy's default first steps are negligible when z0 is close to 0, and
+            # its simplex can collapse on bounds: the objective's penalty replaces them
+            bounds = None
+            opts["initial_simplex"] = np.vstack([z0, z0 + np.diag((hi - lo) / 4)])
+        optimize.minimize(objective, z0, method=self.method,
+                          bounds=bounds, options=opts)
         return tuple(best)
 
     def fit(self, X, y, sample_weight=None, X_calib=None, y_calib=None,
@@ -163,7 +182,8 @@ class GLMAgnostic(MetaEstimatorMixin, BaseEstimator):
         if X_calib is None:
             arrays = [X, y] + ([] if sample_weight is None else [sample_weight])
             parts = train_test_split(*arrays, test_size=self.calibration_size,
-                                     random_state=self.seed)
+                                     random_state=self.seed,
+                                     stratify=self._stratify(y))
             X, X_calib, y, y_calib = parts[:4]
             if sample_weight is not None:
                 sample_weight, sample_weight_calib = parts[4:]
@@ -177,10 +197,16 @@ class GLMAgnostic(MetaEstimatorMixin, BaseEstimator):
         data = (X, y, sample_weight, X_calib, y_calib, sample_weight_calib)
         search = self._random_search if self.method == "random" else self._scipy_search
         self.best_score_, self.best_params_, self.estimator_ = search(*data)
+        self.phi_ = self.family_.phi
+        if self.family_.has_dispersion and self.phi_ is None:
+            self.loglik(X_calib, y_calib, sample_weight_calib)
+            self.phi_ = self.family_.phi_
         return self
 
     def loglik(self, X, y, sample_weight=None):
         """Log-likelihood of ``(X, y)`` under the fitted model.
+
+        The dispersion is ``phi_``, estimated on the calibration set.
 
         Parameters
         ----------
@@ -197,8 +223,12 @@ class GLMAgnostic(MetaEstimatorMixin, BaseEstimator):
             Total log-likelihood.
         """
         check_is_fitted(self, "estimator_")
-        return self.family_.loglik(y, self._predict_mean(self.estimator_, X),
-                                   sample_weight)
+        family = self.family_
+        if self.phi_ is not None:
+            family = copy(family)
+            family.phi = self.phi_
+        return family.loglik(y, self._predict_mean(self.estimator_, X),
+                             sample_weight)
 
 
 class GLMAgnosticRegressor(RegressorMixin, GLMAgnostic):
@@ -281,6 +311,10 @@ class GLMAgnosticClassifier(ClassifierMixin, GLMAgnostic):
 
     def _predict_mean(self, est, X):
         return est.predict_proba(X)
+
+    def _stratify(self, y):
+        # impossible if a class has a single observation
+        return y if np.unique(y, return_counts=True)[1].min() > 1 else None
 
     def fit(self, X, y, **kwargs):
         self.classes_ = np.unique(y)

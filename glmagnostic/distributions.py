@@ -138,15 +138,21 @@ class Categorical(Distribution):
     ----------
     labels : array-like, default=None
         Class labels in the column order of ``mu``.
+    eps : float, default=1e-5
+        Lower bound for probabilities, which are then renormalised. Without
+        it, a single zero (common with forests) dominates the likelihood.
     """
 
     has_dispersion = False
 
-    def __init__(self, labels=None):
+    def __init__(self, labels=None, eps=1e-5):
         super().__init__(phi=1.0)
         self.labels = labels
+        self.eps = eps
 
     def loglik(self, y, mu, sample_weight=None):
+        mu = np.clip(mu, self.eps, None)
+        mu = mu / mu.sum(axis=1, keepdims=True)
         return float(-log_loss(y, mu, sample_weight=sample_weight,
                                labels=self.labels, normalize=False))
 

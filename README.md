@@ -63,7 +63,8 @@ reg.predict(X_new); reg.best_params_; reg.loglik(X_test, y_test)
 ## Families and search
 
 Families: `gaussian`, `poisson`, `gamma`, `inverse_gaussian`, `tweedie` (quasi-likelihood, `power=`),
-and `GLMAgnosticClassifier` for `bernoulli` / `categorical`. Dispersion `phi` is profiled by MLE.
+and `GLMAgnosticClassifier` for `bernoulli` / `categorical`. Dispersion `phi` is profiled by MLE
+on the calibration set, then kept for new data.
 
 Search: `method="random"` (`ParameterSampler`), or any `scipy.optimize.minimize` method
 (`"L-BFGS-B"` = finite-difference gradients, `"Nelder-Mead"`, `"Powell"`) with
