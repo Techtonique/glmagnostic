@@ -284,7 +284,7 @@ class GLMAgnosticRegressor(RegressorMixin, GLMAgnostic):
 
     def __init__(self, obj, family="gaussian", param_distributions=None,
                  power=1.5, n_iter=20, method="random", calibration_size=0.3,
-                 verbose=0, seed=123):
+                 verbose=1, seed=123):
         super().__init__(obj, family, param_distributions, n_iter, method,
                          calibration_size, verbose, seed)
         self.power = power
@@ -325,7 +325,7 @@ class GLMAgnosticClassifier(ClassifierMixin, GLMAgnostic):
     """
 
     def __init__(self, obj, param_distributions=None, n_iter=20,
-                 method="random", calibration_size=0.3, verbose=0, seed=123):
+                 method="random", calibration_size=0.3, verbose=1, seed=123):
         super().__init__(obj, "categorical", param_distributions, n_iter,
                          method, calibration_size, verbose, seed)
 
