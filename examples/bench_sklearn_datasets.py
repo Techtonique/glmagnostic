@@ -30,6 +30,7 @@ from sklearn.model_selection import (PredefinedSplit, RandomizedSearchCV,
                                      train_test_split)
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
+from tqdm.auto import tqdm
 
 from glmagnostic import GLMAgnosticClassifier, GLMAgnosticRegressor
 from glmagnostic.distributions import FAMILIES, Categorical
@@ -81,9 +82,9 @@ def conventional_selection(obj, space, scoring, X_tr, y_tr, X_ca, y_ca):
 def regression(name, X, y, family):
     rows = []
     X_tr, X_ca, X_te, y_tr, y_ca, y_te = split3(X, y)
-    for est_name, (obj, space) in REGRESSORS.items():
+    for est_name, (obj, space) in tqdm(REGRESSORS.items(), desc=f"{name} ({family})"):
         gla = GLMAgnosticRegressor(obj, family=family, param_distributions=space,
-                                   n_iter=N_ITER, seed=SEED)
+                                   n_iter=N_ITER, seed=SEED, verbose=1)
         gla.fit(X_tr, y_tr, X_calib=X_ca, y_calib=y_ca)
         fitted = {
             "default": clone(obj).fit(X_tr, y_tr),
@@ -104,9 +105,9 @@ def regression(name, X, y, family):
 def classification(name, X, y):
     rows = []
     X_tr, X_ca, X_te, y_tr, y_ca, y_te = split3(X, y, stratify=True)
-    for est_name, (obj, space) in CLASSIFIERS.items():
+    for est_name, (obj, space) in tqdm(CLASSIFIERS.items(), desc=name):
         gla = GLMAgnosticClassifier(obj, param_distributions=space,
-                                    n_iter=N_ITER, seed=SEED)
+                                    n_iter=N_ITER, seed=SEED, verbose=1)
         gla.fit(X_tr, y_tr, X_calib=X_ca, y_calib=y_ca)
         fitted = {
             "default": clone(obj).fit(X_tr, y_tr),
@@ -132,9 +133,9 @@ def finite_difference_demo():
     space = {"kernelridge__alpha": (1e-3, 10.0, "log"),
              "kernelridge__gamma": (1e-4, 1.0, "log")}
     out = []
-    for method in ("L-BFGS-B", "Nelder-Mead", "Powell"):
+    for method in tqdm(("L-BFGS-B", "Nelder-Mead", "Powell"), desc="scipy methods"):
         gla = GLMAgnosticRegressor(obj, family="gamma", param_distributions=space,
-                                   method=method, n_iter=60)
+                                   method=method, n_iter=60, verbose=1)
         gla.fit(X_tr, y_tr, X_calib=X_ca, y_calib=y_ca)
         out.append({"method": method, "evals": len(gla.results_),
                     "calib_loglik/n": gla.best_score_ / len(y_ca),

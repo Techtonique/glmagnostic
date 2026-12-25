@@ -8,6 +8,7 @@ from sklearn.base import (BaseEstimator, ClassifierMixin, MetaEstimatorMixin,
                           RegressorMixin, clone)
 from sklearn.model_selection import ParameterSampler, train_test_split
 from sklearn.utils.validation import check_is_fitted, has_fit_parameter
+from tqdm.auto import tqdm
 
 from .defaults import default_param_space, to_distributions
 from .distributions import FAMILIES, Categorical, Distribution, Tweedie
@@ -33,8 +34,9 @@ class GLMAgnostic(MetaEstimatorMixin, BaseEstimator):
         - other methods: ``{name: (low, high)}`` or ``(low, high, "log")``.
           Parameters whose bounds are both ``int`` are rounded.
     n_iter : int, default=20
-        Random search: number of candidates. Otherwise: maximum number of
-        objective evaluations passed to :func:`scipy.optimize.minimize`.
+        Random search: number of candidates. Otherwise: evaluation budget
+        passed to :func:`scipy.optimize.minimize`, which may stop earlier or
+        exceed it (e.g. ``"L-BFGS-B"``, because of finite differences).
     method : str, default="random"
         ``"random"`` or any :func:`scipy.optimize.minimize` method, e.g.
         ``"L-BFGS-B"`` (finite-difference gradients), ``"Nelder-Mead"``,
@@ -43,7 +45,8 @@ class GLMAgnostic(MetaEstimatorMixin, BaseEstimator):
         Fraction of ``X`` held out for calibration when ``X_calib`` is not
         given to :meth:`fit`.
     verbose : int, default=0
-        Print each evaluation if > 0.
+        0: silent. 1: ``tqdm`` progress bar, with the best log-likelihood so
+        far. 2: progress bar and one line per evaluation.
     seed : int, default=123
         Random seed (calibration split and random search).
 
@@ -80,6 +83,10 @@ class GLMAgnostic(MetaEstimatorMixin, BaseEstimator):
     def _make_family(self):
         if isinstance(self.family, Distribution):
             return self.family
+        valid = [k for k, v in FAMILIES.items() if v is not Categorical]
+        if self.family not in valid:
+            raise ValueError(f"Unknown family {self.family!r}. Choose one of {valid}, "
+                             "or pass a Distribution instance.")
         return FAMILIES[self.family]()
 
     def _predict_mean(self, est, X):
@@ -99,8 +106,11 @@ class GLMAgnostic(MetaEstimatorMixin, BaseEstimator):
         est = self._fit_one(params, X, y, w)
         ll = self.family_.loglik(yc, self._predict_mean(est, Xc), wc)
         self.results_.append({"params": params, "loglik": ll})
-        if self.verbose:
-            print(f"loglik={ll:.4f}  {params}")
+        best = max(r["loglik"] for r in self.results_)
+        self._bar.set_postfix(best=f"{best:.4f}", refresh=False)
+        self._bar.update()
+        if self.verbose > 1:
+            self._bar.write(f"loglik={ll:.4f}  {params}")
         return ll, est
 
     def _random_search(self, *data):
@@ -179,6 +189,8 @@ class GLMAgnostic(MetaEstimatorMixin, BaseEstimator):
         self : object
             Fitted estimator.
         """
+        self.family_ = self._make_family()
+        self.family_.check_y(y if X_calib is None else y_calib)
         if X_calib is None:
             arrays = [X, y] + ([] if sample_weight is None else [sample_weight])
             parts = train_test_split(*arrays, test_size=self.calibration_size,
@@ -187,7 +199,6 @@ class GLMAgnostic(MetaEstimatorMixin, BaseEstimator):
             X, X_calib, y, y_calib = parts[:4]
             if sample_weight is not None:
                 sample_weight, sample_weight_calib = parts[4:]
-        self.family_ = self._make_family()
         self.results_ = []
         self.param_space_ = self.param_distributions
         if self.param_space_ is None:
@@ -196,7 +207,19 @@ class GLMAgnostic(MetaEstimatorMixin, BaseEstimator):
                                  if self.method == "random" else space)
         data = (X, y, sample_weight, X_calib, y_calib, sample_weight_calib)
         search = self._random_search if self.method == "random" else self._scipy_search
-        self.best_score_, self.best_params_, self.estimator_ = search(*data)
+        # scipy methods may stop before or after n_iter: no known total
+        total = (len(ParameterSampler(self.param_space_, self.n_iter))
+                 if self.method == "random" else None)
+        try:
+            with tqdm(total=total, desc=type(self.obj).__name__, unit="fit",
+                      leave=None, disable=not self.verbose) as self._bar:
+                self.best_score_, self.best_params_, self.estimator_ = search(*data)
+        finally:
+            del self._bar  # keeps the fitted object picklable
+        if self.estimator_ is None:
+            del self.estimator_
+            raise ValueError("No candidate has a finite calibration log-likelihood. "
+                             "Check y, the predictions of obj and the search space.")
         self.phi_ = self.family_.phi
         if self.family_.has_dispersion and self.phi_ is None:
             self.loglik(X_calib, y_calib, sample_weight_calib)

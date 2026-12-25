@@ -23,11 +23,26 @@ class Distribution:
 
     has_dispersion = True
     positive = True
+    y_min = None  # lower bound of the responses, None if unbounded
+    y_min_included = True
 
     def __init__(self, phi=None):
         self.phi = phi
 
+    def check_y(self, y):
+        """Raise a ``ValueError`` if ``y`` has values the family cannot take."""
+        if self.y_min is None:
+            return
+        y = np.asarray(y, dtype=float)
+        ok = y >= self.y_min if self.y_min_included else y > self.y_min
+        if not ok.all():
+            sign = ">=" if self.y_min_included else ">"
+            raise ValueError(
+                f"{type(self).__name__} family requires y {sign} {self.y_min}, but "
+                f"{(~ok).sum()} of {y.size} values are not (min(y) = {y.min():g}).")
+
     def _prepare(self, y, mu, sample_weight):
+        self.check_y(y)
         y = np.asarray(y, dtype=float)
         mu = np.asarray(mu, dtype=float)
         if self.positive:
@@ -82,6 +97,7 @@ class Poisson(Distribution):
     """
 
     has_dispersion = False
+    y_min = 0
 
     def _logpdf(self, y, mu, phi, w):
         return w * (special.xlogy(y, mu) - mu) - special.gammaln(w * y + 1)
@@ -90,6 +106,8 @@ class Poisson(Distribution):
 class Gamma(Distribution):
     """Gamma distribution, ``Var = phi * mu**2 / w``."""
 
+    y_min, y_min_included = 0, False
+
     def _logpdf(self, y, mu, phi, w):
         a = w / phi
         return stats.gamma.logpdf(y, a=a, scale=mu / a)
@@ -97,6 +115,8 @@ class Gamma(Distribution):
 
 class InverseGaussian(Distribution):
     """Inverse Gaussian distribution, ``Var = phi * mu**3 / w``."""
+
+    y_min, y_min_included = 0, False
 
     def _logpdf(self, y, mu, phi, w):
         lam = w / phi  # shape parameter
@@ -122,6 +142,14 @@ class Tweedie(Distribution):
     def __init__(self, power=1.5):
         super().__init__(phi=1.0)
         self.power = power
+
+    @property
+    def y_min(self):
+        return 0 if self.power >= 1 else None
+
+    @property
+    def y_min_included(self):
+        return self.power < 2
 
     def loglik(self, y, mu, sample_weight=None):
         y, mu, w = self._prepare(y, mu, sample_weight)

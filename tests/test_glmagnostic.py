@@ -1,3 +1,5 @@
+import pickle
+
 import numpy as np
 import pytest
 from scipy.stats import norm
@@ -58,3 +60,50 @@ def test_rare_classes_are_in_the_training_set():
         clf = GLMAgnosticClassifier(DecisionTreeClassifier(random_state=0),
                                     {"max_depth": [2]}, n_iter=1, seed=seed)
         assert clf.fit(Z, labels).predict_proba(Z).shape == (202, 3)
+
+
+@pytest.mark.parametrize("family, bad", [("gamma", 0), ("inverse_gaussian", 0),
+                                         ("poisson", -1), ("tweedie", -1)])
+def test_responses_outside_the_family_are_rejected(family, bad):
+    y_bad = np.where(np.arange(len(y)) == 0, bad, y)
+    reg = GLMAgnosticRegressor(Ridge(), family=family, param_distributions=GRID)
+    with pytest.raises(ValueError, match="requires y"):
+        reg.fit(X, y_bad)
+    with pytest.raises(ValueError, match="requires y"):
+        reg.fit(X, y, X_calib=X, y_calib=y_bad)
+
+
+@pytest.mark.parametrize("family", ["poisson", "tweedie"])
+def test_zero_responses_are_valid_for_counts_and_tweedie(family):
+    y_zero = np.where(np.arange(len(y)) % 3 == 0, 0, y)
+    reg = GLMAgnosticRegressor(Ridge(), family=family, param_distributions=GRID)
+    assert np.isfinite(reg.fit(X, y_zero).best_score_)
+
+
+@pytest.mark.parametrize("family", ["normal", "categorical"])
+def test_unknown_family_lists_the_valid_ones(family):
+    with pytest.raises(ValueError, match="gaussian.*poisson.*gamma"):
+        GLMAgnosticRegressor(Ridge(), family=family).fit(X, y)
+
+
+class NaNRidge(Ridge):
+    def predict(self, X):
+        return np.full(len(X), np.nan)
+
+
+def test_no_usable_candidate_is_an_error():
+    with pytest.raises(ValueError, match="No candidate"):
+        GLMAgnosticRegressor(NaNRidge(), param_distributions=GRID).fit(X, y)
+
+
+@pytest.mark.parametrize("method", ["random", "Powell", "Nelder-Mead", "L-BFGS-B"])
+def test_progress_bar(method, capsys):
+    space = {"alpha": [0.1, 1.0, 10.0] if method == "random" else (0.1, 10.0)}
+    reg = GLMAgnosticRegressor(Ridge(), param_distributions=space, method=method)
+    reg.fit(X, y)
+    assert capsys.readouterr().err == ""
+    pickle.loads(pickle.dumps(reg.set_params(verbose=1).fit(X, y)))
+    err = capsys.readouterr().err
+    assert "best=" in err
+    if method == "random":  # the grid is smaller than n_iter
+        assert "3/3" in err

@@ -37,6 +37,7 @@ from sklearn.model_selection import train_test_split
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import (FunctionTransformer, KBinsDiscretizer,
                                    OneHotEncoder, StandardScaler)
+from tqdm.auto import tqdm
 
 from glmagnostic import GLMAgnosticRegressor
 
@@ -148,7 +149,8 @@ def run_task(name, spec, df_tr, df_ca, df_te, n_iter, seed):
     for how, family in [("HGB + MSE selection", "gaussian"),
                         ("HGB + glmagnostic", spec["family"])]:
         m = GLMAgnosticRegressor(hgb, family=family, power=1.9,
-                                 param_distributions=HGB_SPACE, n_iter=n_iter, seed=seed)
+                                 param_distributions=HGB_SPACE, n_iter=n_iter, seed=seed,
+                                 verbose=1)
         models[how] = m.fit(X(df_tr), df_tr[t], sample_weight=df_tr[w],
                             X_calib=X(df_ca), y_calib=df_ca[t],
                             sample_weight_calib=df_ca[w])
@@ -187,13 +189,13 @@ def main():
           f"train={len(df_tr)} calib={len(df_ca)} test={len(df_te)}\n")
 
     rows = []
-    for name, spec in TASKS.items():
+    for name, spec in tqdm(TASKS.items(), desc="tasks"):
         r, params = run_task(name, spec, df_tr, df_ca, df_te, a.n_iter, a.seed)
         rows += r
         for k, v in params.items():
             if v:
                 v = {p: round(float(x), 4) if isinstance(x, float) else x for p, x in v.items()}
-                print(f"[{name}] {k}: {v}")
+                tqdm.write(f"[{name}] {k}: {v}")
     res = pd.DataFrame(rows)
     res.to_csv("results_insurance_claims.csv", index=False)
     pd.set_option("display.width", 200, "display.precision", 4)

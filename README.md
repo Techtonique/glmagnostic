@@ -70,6 +70,9 @@ Search: `method="random"` (`ParameterSampler`), or any `scipy.optimize.minimize`
 (`"L-BFGS-B"` = finite-difference gradients, `"Nelder-Mead"`, `"Powell"`) with
 `param_distributions={"alpha": (1e-3, 10.0, "log"), ...}`.
 
+Progress: `verbose=1` shows a `tqdm` bar with the best log-likelihood so far, for every `method`;
+`verbose=2` also prints each evaluation.
+
 Default search spaces: with `param_distributions=None`, a default space is used for common
 scikit-learn estimators (random forests, extra trees, decision trees, gradient boosting,
 `HistGradientBoosting*`, `KernelRidge`, `Ridge`, `Lasso`, `ElasticNet`, `LogisticRegression`,

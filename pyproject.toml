@@ -7,7 +7,7 @@ name = "glmagnostic"
 version = "0.1.0"
 description = "Likelihood-based hyperparameter calibration of arbitrary ML estimators under exponential-family distributions"
 requires-python = ">=3.9"
-dependencies = ["numpy", "scipy", "scikit-learn>=1.4"]
+dependencies = ["numpy", "scipy", "scikit-learn>=1.4", "tqdm"]
 
 [tool.setuptools]
 packages = ["glmagnostic"]
