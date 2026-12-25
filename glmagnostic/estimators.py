@@ -44,7 +44,7 @@ class GLMAgnostic(MetaEstimatorMixin, BaseEstimator):
     calibration_size : float, default=0.3
         Fraction of ``X`` held out for calibration when ``X_calib`` is not
         given to :meth:`fit`.
-    verbose : int, default=0
+    verbose : int, default=1
         0: silent. 1: ``tqdm`` progress bar, with the best log-likelihood so
         far. 2: progress bar and one line per evaluation.
     seed : int, default=123
@@ -69,7 +69,7 @@ class GLMAgnostic(MetaEstimatorMixin, BaseEstimator):
     """
 
     def __init__(self, obj, family, param_distributions, n_iter=20,
-                 method="random", calibration_size=0.3, verbose=0, seed=123):
+                 method="random", calibration_size=0.3, verbose=1, seed=123):
         self.obj = obj
         self.family = family
         self.param_distributions = param_distributions
